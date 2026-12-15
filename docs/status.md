@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-14 — initial plugin
 
-**Latest change:** Recently Added keeps snapshotted movie and episode dates when a file is replaced.
+**Latest change:** Publish 1.0.0.0 in the plugin manifest.
 
 | Area | State |
 | --- | --- |

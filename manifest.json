@@ -7,6 +7,15 @@
     "owner": "TheNathanSpace",
     "category": "General",
     "repositoryUrl": "https://github.com/TheNathanSpace/Jellyfin-Actually-Recently-Added",
-    "versions": []
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "Release 1.0.0.0. Replaced movies and episodes keep their snapshotted added date.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/TheNathanSpace/Jellyfin-Actually-Recently-Added/releases/download/v1.0.0.0/actually-recently-added_1.0.0.0.zip",
+        "checksum": "17bf0069038fb0fd919560dc9c2f16ec",
+        "timestamp": "2026-12-15T05:15:10Z"
+      }
+    ]
   }
 ]
