@@ -1,0 +1,9 @@
+bin/
+obj/
+artifacts/
+data/
+.e2e/
+.vs/
+*.user
+*.suo
+TestResults/

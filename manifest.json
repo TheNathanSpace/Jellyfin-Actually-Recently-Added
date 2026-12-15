@@ -1,0 +1,12 @@
+[
+  {
+    "guid": "9bbc9250-ab57-40fd-96ba-a71991403bc0",
+    "name": "Actually Recently Added",
+    "overview": "Keeps Recently Added limited to movies and episodes that are actually new.",
+    "description": "Remembers the first added date of a movie or episode and writes it back when a replacement file would otherwise look new. New episodes of an existing series still show up.",
+    "owner": "TheNathanSpace",
+    "category": "General",
+    "repositoryUrl": "https://github.com/TheNathanSpace/Jellyfin-Actually-Recently-Added",
+    "versions": []
+  }
+]

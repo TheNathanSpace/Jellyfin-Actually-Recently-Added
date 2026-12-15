@@ -1,0 +1,90 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Test
+        run: dotnet test Jellyfin.Plugin.ActuallyRecentlyAdded.Tests/Jellyfin.Plugin.ActuallyRecentlyAdded.Tests.csproj -c Release
+
+      - name: Build
+        run: dotnet build Jellyfin.Plugin.ActuallyRecentlyAdded/Jellyfin.Plugin.ActuallyRecentlyAdded.csproj -c Release --no-restore
+
+      - name: Package
+        id: package
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          STAGE="stage"
+          mkdir -p "$STAGE"
+          cp Jellyfin.Plugin.ActuallyRecentlyAdded/bin/Release/net10.0/Jellyfin.Plugin.ActuallyRecentlyAdded.dll "$STAGE/"
+          TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          jq --arg version "$VERSION" --arg timestamp "$TIMESTAMP" \
+            '.version = $version | .timestamp = $timestamp' meta.json > "$STAGE/meta.json"
+          ZIP="actually-recently-added_${VERSION}.zip"
+          (cd "$STAGE" && zip -r "../$ZIP" .)
+          CHECKSUM="$(md5sum "$ZIP" | awk '{print $1}')"
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+          echo "checksum=$CHECKSUM" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "timestamp=$TIMESTAMP" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.package.outputs.zip }}
+          generate_release_notes: true
+
+      - name: Update manifest
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.package.outputs.version }}"
+          SOURCE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${{ steps.package.outputs.zip }}"
+          CHANGELOG="Release ${VERSION}. Replaced movies and episodes keep their snapshotted added date."
+          jq \
+            --arg version "$VERSION" \
+            --arg checksum "${{ steps.package.outputs.checksum }}" \
+            --arg sourceUrl "$SOURCE_URL" \
+            --arg timestamp "${{ steps.package.outputs.timestamp }}" \
+            --arg changelog "$CHANGELOG" \
+            '.[0].versions |= ([{
+              version: $version,
+              changelog: $changelog,
+              targetAbi: "12.0.0.0",
+              sourceUrl: $sourceUrl,
+              checksum: $checksum,
+              timestamp: $timestamp
+            }] + map(select(.version != $version)))' \
+            manifest.json > manifest.tmp
+          mv manifest.tmp manifest.json
+          VERSION="$VERSION" python3 - <<'PY'
+          import os
+          from pathlib import Path
+          version = os.environ["VERSION"]
+          path = Path("docs/status.md")
+          lines = []
+          for line in path.read_text().splitlines():
+              if line.startswith("**Latest change:**"):
+                  lines.append(f"**Latest change:** Publish {version} in the plugin manifest.")
+              else:
+                  lines.append(line)
+          path.write_text("\n".join(lines) + "\n")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json docs/status.md
+          git diff --cached --quiet || git commit -m "[Cleanup] Publish 1.0.0.0 in the plugin manifest"
+          git push origin HEAD:main

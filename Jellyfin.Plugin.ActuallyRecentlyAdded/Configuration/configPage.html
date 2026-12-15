@@ -1,0 +1,245 @@
+<div id="actuallyRecentlyAddedConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-select">
+    <div data-role="content">
+        <div class="content-primary">
+            <h1>Actually Recently Added</h1>
+            <p>Recently Added keeps the date a movie or episode was first snapshotted. Replacing the file, including a Radarr or Sonarr upgrade, does not move it back to the front. A new episode of a show you already have still shows up.</p>
+            <p>The first run records the dates already stored in Jellyfin and does not change them. Dates from upgrades that already happened are not recovered.</p>
+
+            <div class="checkboxContainer checkboxContainer-withDescription">
+                <label>
+                    <input id="araEnabled" type="checkbox" is="emby-checkbox" />
+                    <span>Enabled</span>
+                </label>
+            </div>
+            <div class="checkboxContainer checkboxContainer-withDescription">
+                <label>
+                    <input id="araTrackMovies" type="checkbox" is="emby-checkbox" />
+                    <span>Track movies</span>
+                </label>
+            </div>
+            <div class="checkboxContainer checkboxContainer-withDescription">
+                <label>
+                    <input id="araTrackEpisodes" type="checkbox" is="emby-checkbox" />
+                    <span>Track episodes</span>
+                </label>
+            </div>
+            <div class="checkboxContainer checkboxContainer-withDescription">
+                <label>
+                    <input id="araUpdateSeries" type="checkbox" is="emby-checkbox" />
+                    <span>Update each series to the real latest episode date</span>
+                </label>
+            </div>
+
+            <div class="inputContainer">
+                <label class="inputLabel inputLabelUnfocused" for="araGraceDays">Re-add grace window (days)</label>
+                <input id="araGraceDays" type="number" is="emby-input" min="0" max="3650" />
+                <div class="fieldDescription">0 keeps the original date no matter how long the item was gone. Any other number treats a re-add after that many days as new.</div>
+            </div>
+
+            <h2>Libraries</h2>
+            <div id="araLibraries"></div>
+
+            <div class="inputContainer">
+                <button id="araSave" is="emby-button" type="button" class="raised button-submit block">
+                    <span>Save</span>
+                </button>
+            </div>
+            <div class="inputContainer">
+                <button id="araReconcile" is="emby-button" type="button" class="raised block">
+                    <span>Reconcile now</span>
+                </button>
+            </div>
+            <div class="inputContainer">
+                <button id="araReset" is="emby-button" type="button" class="raised block">
+                    <span>Reset and snapshot current dates</span>
+                </button>
+                <div class="fieldDescription">Reset forgets every remembered date and records whatever Jellyfin has right now. It does not undo upgrades that already changed those dates.</div>
+            </div>
+
+            <h2>Status</h2>
+            <div id="araStatus"></div>
+            <h2>Recent activity</h2>
+            <div id="araActivity"></div>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        (function () {
+            var pluginId = "9bbc9250-ab57-40fd-96ba-a71991403bc0";
+
+            function request(path, method) {
+                var url = ApiClient.getUrl(path);
+                if (typeof ApiClient.fetch === "function") {
+                    return ApiClient.fetch({
+                        type: method,
+                        url: url,
+                        dataType: "json"
+                    });
+                }
+
+                return ApiClient.ajax({
+                    type: method,
+                    url: url,
+                    dataType: "json"
+                });
+            }
+
+            function checked(id) {
+                return document.getElementById(id).checked;
+            }
+
+            function setChecked(id, value) {
+                document.getElementById(id).checked = !!value;
+            }
+
+            function pick(obj, name) {
+                if (!obj) {
+                    return undefined;
+                }
+
+                if (obj[name] !== undefined && obj[name] !== null) {
+                    return obj[name];
+                }
+
+                var camel = name.charAt(0).toLowerCase() + name.slice(1);
+                return obj[camel];
+            }
+
+            function put(obj, name, value) {
+                var camel = name.charAt(0).toLowerCase() + name.slice(1);
+                obj[name] = value;
+                obj[camel] = value;
+            }
+
+            function renderStatus(status) {
+                var libraries = document.getElementById("araLibraries");
+                libraries.innerHTML = "";
+                var excluded = {};
+                (pick(status, "ExcludedLibraryIds") || []).forEach(function (id) {
+                    excluded[id] = true;
+                });
+                var libraryRows = pick(status, "Libraries") || [];
+                libraryRows.forEach(function (library) {
+                    var id = pick(library, "Id") || "";
+                    var label = document.createElement("label");
+                    label.className = "checkboxContainer";
+                    var input = document.createElement("input");
+                    input.type = "checkbox";
+                    input.setAttribute("is", "emby-checkbox");
+                    input.dataset.libraryId = id;
+                    input.checked = !excluded[id];
+                    var text = document.createElement("span");
+                    var collectionType = pick(library, "CollectionType");
+                    text.textContent = (pick(library, "Name") || "Library") + (collectionType ? " (" + collectionType + ")" : "");
+                    label.appendChild(input);
+                    label.appendChild(text);
+                    libraries.appendChild(label);
+                });
+                if (libraryRows.length === 0) {
+                    libraries.textContent = "No libraries found.";
+                }
+
+                var seeded = pick(status, "BaselineSeeded") ? "yes" : "not yet";
+                var lastValue = pick(status, "LastReconcileUtc");
+                var last = lastValue ? new Date(lastValue).toLocaleString() : "never";
+                document.getElementById("araStatus").textContent =
+                    "Snapshot taken: " + seeded +
+                    ". Movies: " + pick(status, "TrackedMovies") +
+                    ". Episodes: " + pick(status, "TrackedEpisodes") +
+                    ". Dates restored: " + pick(status, "RestorationCount") +
+                    ". Last reconcile: " + last + ".";
+
+                var activity = document.getElementById("araActivity");
+                activity.innerHTML = "";
+                var rows = pick(status, "RecentActivity") || [];
+                if (rows.length === 0) {
+                    activity.textContent = "No restorations yet.";
+                    return;
+                }
+
+                rows.forEach(function (row) {
+                    var line = document.createElement("div");
+                    line.textContent = new Date(pick(row, "Utc")).toLocaleString() + " — " + pick(row, "Action") + " — " + pick(row, "Name") + " — " + pick(row, "Detail");
+                    activity.appendChild(line);
+                });
+            }
+
+            function load() {
+                Dashboard.showLoadingMsg();
+                request("ActuallyRecentlyAdded/Status", "GET").then(function (status) {
+                    setChecked("araEnabled", pick(status, "IsEnabled"));
+                    setChecked("araTrackMovies", pick(status, "TrackMovies"));
+                    setChecked("araTrackEpisodes", pick(status, "TrackEpisodes"));
+                    setChecked("araUpdateSeries", pick(status, "UpdateSeriesDates"));
+                    document.getElementById("araGraceDays").value = pick(status, "ReAddGraceWindowDays") || 0;
+                    renderStatus(status);
+                    Dashboard.hideLoadingMsg();
+                }).catch(function (error) {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.processErrorResponse && Dashboard.processErrorResponse(error);
+                });
+            }
+
+            function excludedIds() {
+                return Array.prototype.map.call(document.querySelectorAll("#araLibraries input[type='checkbox']"), function (input) {
+                    return input.checked ? null : input.dataset.libraryId;
+                }).filter(function (id) {
+                    return !!id;
+                });
+            }
+
+            function save() {
+                var grace = parseInt(document.getElementById("araGraceDays").value, 10);
+                if (isNaN(grace) || grace < 0) {
+                    grace = 0;
+                }
+
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    put(config, "IsEnabled", checked("araEnabled"));
+                    put(config, "TrackMovies", checked("araTrackMovies"));
+                    put(config, "TrackEpisodes", checked("araTrackEpisodes"));
+                    put(config, "UpdateSeriesDates", checked("araUpdateSeries"));
+                    put(config, "ReAddGraceWindowDays", grace);
+                    put(config, "ExcludedLibraryIds", excludedIds());
+                    return ApiClient.updatePluginConfiguration(pluginId, config);
+                }).then(function () {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.processServerReport && Dashboard.processServerReport("Settings saved.");
+                    load();
+                }).catch(function (error) {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.processErrorResponse && Dashboard.processErrorResponse(error);
+                });
+            }
+
+            function post(path) {
+                Dashboard.showLoadingMsg();
+                request(path, "POST").then(function (status) {
+                    renderStatus(status);
+                    Dashboard.hideLoadingMsg();
+                }).catch(function (error) {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.processErrorResponse && Dashboard.processErrorResponse(error);
+                });
+            }
+
+            document.getElementById("araSave").addEventListener("click", save);
+            document.getElementById("araReconcile").addEventListener("click", function () {
+                post("ActuallyRecentlyAdded/Reconcile");
+            });
+            document.getElementById("araReset").addEventListener("click", function () {
+                if (confirm("Forget every remembered date and snapshot the dates Jellyfin has right now?")) {
+                    post("ActuallyRecentlyAdded/Reset");
+                }
+            });
+
+            var page = document.getElementById("actuallyRecentlyAddedConfigPage");
+            if (window.jQuery) {
+                jQuery(page).on("pageshow", load);
+            } else {
+                page.addEventListener("pageshow", load);
+            }
+        })();
+    </script>
+</div>
